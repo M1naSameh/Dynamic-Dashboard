@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Local Dynamic Data Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --bg: #f5f7fb;
+      --card: #ffffff;
+      --ink: #172033;
+      --muted: #667085;
+      --border: #dbe3ef;
+      --primary: #2563eb;
+      --primary-dark: #1d4ed8;
+      --accent: #14b8a6;
+      --warning: #f59e0b;
+      --danger: #dc2626;
+      --success: #16a34a;
+      --shadow: 0 18px 45px rgba(16, 24, 40, 0.08);
+      --radius: 18px;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background:
+        radial-gradient(circle at top left, rgba(37, 99, 235, 0.14), transparent 32rem),
+        linear-gradient(180deg, #eef4ff 0%, var(--bg) 34rem);
+      color: var(--ink);
+    }
+
+    .app-shell { max-width: 1480px; margin: 0 auto; padding: 28px; }
+    header.hero {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 20px;
+      align-items: center;
+      padding: 24px;
+      border: 1px solid rgba(255,255,255,0.65);
+      border-radius: 28px;
+      background: rgba(255, 255, 255, 0.74);
+      backdrop-filter: blur(16px);
+      box-shadow: var(--shadow);
+      margin-bottom: 22px;
+    }
+    h1 { margin: 0; font-size: clamp(2rem, 4vw, 3.5rem); letter-spacing: -0.06em; }
+    .subtitle { margin: 8px 0 0; color: var(--muted); font-size: 1.05rem; max-width: 760px; }
+    .privacy-note {
+      display: flex; align-items: center; gap: 10px;
+      padding: 13px 16px;
+      color: #065f46;
+      background: #d1fae5;
+      border: 1px solid #99f6e4;
+      border-radius: 999px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .card {
+      background: rgba(255,255,255,0.92);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+    .upload-card { padding: 22px; margin-bottom: 20px; }
+    .upload-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(300px, 0.7fr); gap: 18px; align-items: stretch; }
+    .drop-zone {
+      min-height: 190px;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      text-align: center;
+      border: 2px dashed #adc2e8;
+      border-radius: 22px;
+      background: linear-gradient(135deg, #f8fbff, #eef6ff);
+      transition: 0.2s ease;
+      cursor: pointer;
+    }
+    .drop-zone.dragover { transform: translateY(-2px); border-color: var(--primary); background: #eff6ff; }
+    .drop-icon { font-size: 2.4rem; margin-bottom: 8px; }
+    .drop-zone h2 { margin: 0 0 8px; }
+    .drop-zone p { margin: 4px 0; color: var(--muted); }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 14px; }
+    input[type="file"] { display: none; }
+    button, .button {
+      appearance: none;
+      border: 0;
+      background: var(--primary);
+      color: white;
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: 0.16s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      text-decoration: none;
+      font-size: 0.93rem;
+    }
+    button:hover, .button:hover { background: var(--primary-dark); transform: translateY(-1px); }
+    button.secondary { background: #e8eef8; color: #1e3a8a; }
+    button.secondary:hover { background: #dbeafe; }
+    button.ghost { background: transparent; color: var(--primary); border: 1px solid var(--border); }
+    button.danger { background: #fee2e2; color: var(--danger); }
+    button:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+
+    .file-meta { padding: 18px; background: #f8fafc; border-radius: 18px; border: 1px solid var(--border); }
+    .file-meta h3 { margin: 0 0 12px; }
+    .meta-list { display: grid; gap: 9px; color: var(--muted); }
+    .meta-list strong { color: var(--ink); }
+    .pill-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .pill { padding: 6px 9px; border-radius: 999px; background: #eef2ff; color: #3730a3; font-size: .82rem; font-weight: 800; }
+    .pill.warn { background: #fff7ed; color: #9a3412; }
+    .pill.good { background: #dcfce7; color: #166534; }
+    .pill.neutral { background: #f1f5f9; color: #334155; }
+
+    .alert { display: none; margin: 14px 0 0; border-radius: 14px; padding: 13px 15px; font-weight: 700; }
+    .alert.error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+    .alert.info { background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; }
+    .loading { display:none; align-items:center; gap:10px; margin-top:14px; color: var(--primary); font-weight: 800; }
+    .spinner { width: 20px; height: 20px; border: 3px solid #bfdbfe; border-top-color: var(--primary); border-radius: 50%; animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .empty-state { padding: 42px; text-align: center; color: var(--muted); }
+    .empty-state h2 { color: var(--ink); margin-top: 0; }
+
+    .dashboard { display: none; grid-template-columns: 320px 1fr; gap: 20px; align-items: start; }
+    .sidebar { position: sticky; top: 18px; display: grid; gap: 16px; }
+    .panel { padding: 18px; }
+    .panel h3 { margin: 0 0 14px; }
+    .control { margin-bottom: 14px; }
+    label { display: block; margin-bottom: 6px; font-size: .82rem; font-weight: 900; color: #334155; text-transform: uppercase; letter-spacing: .04em; }
+    input[type="text"], input[type="number"], input[type="date"], select {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 11px;
+      color: var(--ink);
+      background: #fff;
+      outline: none;
+    }
+    input:focus, select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
+    .range-pair { display:grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .filter-list { max-height: 56vh; overflow:auto; padding-right: 4px; }
+    .active-filters { color: var(--muted); font-size: .9rem; line-height: 1.5; }
+
+    .main { display: grid; gap: 18px; min-width: 0; }
+    .toolbar { display:flex; flex-wrap: wrap; gap:12px; align-items:end; justify-content: space-between; padding: 16px; }
+    .toolbar .control { margin-bottom: 0; min-width: 210px; }
+    .kpi-grid { display:grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+    .kpi { padding: 18px; position: relative; overflow:hidden; }
+    .kpi::after { content:""; position:absolute; right:-28px; top:-28px; width:90px; height:90px; border-radius:999px; background: rgba(37,99,235,.09); }
+    .kpi-title { color: var(--muted); font-size: .82rem; font-weight: 900; text-transform: uppercase; letter-spacing: .04em; }
+    .kpi-value { margin-top: 7px; font-size: clamp(1.35rem, 2vw, 2rem); font-weight: 950; letter-spacing: -.04em; }
+    .kpi-sub { margin-top: 5px; color: var(--muted); font-size: .85rem; }
+
+    .quality-grid { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
+    .quality-item { background:#f8fafc; border:1px solid var(--border); border-radius: 13px; padding: 10px; }
+    .quality-item b { display:block; font-size:.83rem; margin-bottom: 5px; }
+    .quality-item span { color: var(--muted); font-size:.9rem; }
+    .warnings { display:grid; gap:8px; margin-top:12px; }
+    .warning { padding:9px 10px; border-radius:12px; background:#fffbeb; color:#92400e; border:1px solid #fde68a; font-size:.9rem; font-weight:700; }
+
+    .chart-grid { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 18px; }
+    .chart-card { padding: 18px; min-width: 0; }
+    .chart-card h3 { margin: 0; }
+    .chart-card p { margin: 6px 0 14px; color: var(--muted); font-size: .92rem; }
+    .chart-controls { display:grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; margin-bottom: 12px; }
+    .chart-wrap { position:relative; height: 330px; }
+    .no-chart { display:grid; place-items:center; min-height: 220px; color: var(--muted); text-align:center; border:1px dashed var(--border); border-radius: 16px; padding:20px; }
+
+    .table-card { padding: 18px; }
+    .table-top { display:flex; flex-wrap:wrap; gap:12px; align-items:end; justify-content:space-between; margin-bottom: 12px; }
+    .table-top .control { margin: 0; min-width: 180px; }
+    .table-wrap { overflow:auto; max-height: 620px; border:1px solid var(--border); border-radius: 16px; }
+    table { width:100%; border-collapse: separate; border-spacing:0; min-width: 780px; }
+    th, td { padding: 11px 12px; border-bottom: 1px solid var(--border); text-align:left; font-size:.9rem; white-space: nowrap; max-width: 260px; overflow:hidden; text-overflow:ellipsis; }
+    th { position: sticky; top:0; background:#f8fafc; z-index:1; color:#334155; cursor:pointer; user-select:none; font-size:.8rem; text-transform:uppercase; letter-spacing:.04em; }
+    tr:hover td { background:#f8fbff; }
+    .pagination { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top: 12px; flex-wrap:wrap; color:var(--muted); }
+    .page-actions { display:flex; gap:8px; align-items:center; }
+
+    @media (max-width: 1120px) {
+      .dashboard { grid-template-columns: 1fr; }
+      .sidebar { position: static; grid-template-columns: repeat(2, minmax(0,1fr)); }
+      .filter-panel { grid-column: 1 / -1; }
+    }
+    @media (max-width: 820px) {
+      .app-shell { padding: 14px; }
+      header.hero, .upload-grid, .chart-grid, .sidebar { grid-template-columns: 1fr; }
+      header.hero { text-align: left; }
+      .privacy-note { white-space: normal; border-radius: 16px; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+      .chart-controls, .quality-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 520px) { .kpi-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="hero">
+      <div>
+        <h1>Local Dynamic Data Dashboard</h1>
+        <p class="subtitle">Upload CSV or Excel files and generate live dashboards instantly — your data stays in your browser.</p>
+      </div>
+      <div class="privacy-note">🔒 Your data is processed locally in your browser and is not uploaded anywhere.</div>
+    </header>
+
+    <section class="upload-card card" aria-label="Upload data">
+      <div class="upload-grid">
+        <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="Drop a CSV or Excel file here or choose a file">
+          <div>
+            <div class="drop-icon">📊</div>
+            <h2>Drop your dataset here</h2>
+            <p>Supports .csv, .xls and .xlsx files. First Excel sheet is used automatically.</p>
+            <div class="actions">
+              <label class="button" for="fileInput">Choose file</label>
+              <button id="sampleBtn" class="secondary" type="button">Load sample data</button>
+            </div>
+            <input id="fileInput" type="file" accept=".csv,.xls,.xlsx,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+          </div>
+        </div>
+        <aside class="file-meta">
+          <h3>Dataset snapshot</h3>
+          <div id="fileMeta" class="meta-list">
+            <div>No dataset loaded yet.</div>
+            <div>Load sample data or upload a file to start profiling, filtering, charting and exporting.</div>
+          </div>
+          <div id="typePills" class="pill-row"></div>
+        </aside>
+      </div>
+      <div id="loading" class="loading"><span class="spinner"></span><span>Parsing and profiling your data locally...</span></div>
+      <div id="errorBox" class="alert error"></div>
+      <div id="infoBox" class="alert info"></div>
+    </section>
+
+    <section id="emptyState" class="empty-state card">
+      <h2>Turn any table into a live dashboard</h2>
+      <p>Upload a dataset to automatically detect fields, generate KPI cards, charts, filters, summaries and a searchable paginated data table — all inside this single local HTML file.</p>
+    </section>
+
+    <section id="dashboard" class="dashboard">
+      <aside class="sidebar">
+        <div class="panel card filter-panel">
+          <h3>Filters & slicers</h3>
+          <div class="control">
+            <label for="globalSearch">Global search</label>
+            <input id="globalSearch" type="text" placeholder="Search all columns..." />
+          </div>
+          <div id="filterList" class="filter-list"></div>
+          <button id="resetBtn" class="danger" type="button">Reset filters</button>
+          <div id="activeFilters" class="active-filters" style="margin-top:12px;"></div>
+        </div>
+        <div class="panel card">
+          <h3>Data quality</h3>
+          <div id="qualityPanel" class="quality-grid"></div>
+          <div id="warnings" class="warnings"></div>
+        </div>
+      </aside>
+
+      <main class="main">
+        <div class="toolbar card">
+          <div class="control">
+            <label for="mainNumericSelect">Main numeric KPI</label>
+            <select id="mainNumericSelect"></select>
+          </div>
+          <div class="active-filters" id="rowSummary">0 filtered rows</div>
+        </div>
+
+        <section id="kpiGrid" class="kpi-grid"></section>
+
+        <section class="chart-grid">
+          <article class="chart-card card">
+            <h3>Time-series trend</h3>
+            <p>Aggregates the selected numeric value by date using day or month grouping.</p>
+            <div class="chart-controls">
+              <div class="control"><label for="timeDateSelect">Date</label><select id="timeDateSelect"></select></div>
+              <div class="control"><label for="timeValueSelect">Value</label><select id="timeValueSelect"></select></div>
+              <div class="control"><label for="timeAggSelect">Aggregation</label><select id="timeAggSelect"></select></div>
+            </div>
+            <div id="timeChartEmpty" class="no-chart"></div><div class="chart-wrap"><canvas id="timeChart"></canvas></div>
+          </article>
+
+          <article class="chart-card card">
+            <h3>Category performance</h3>
+            <p>Compares top categories by the chosen metric and aggregation.</p>
+            <div class="chart-controls">
+              <div class="control"><label for="barCategorySelect">Category</label><select id="barCategorySelect"></select></div>
+              <div class="control"><label for="barValueSelect">Value</label><select id="barValueSelect"></select></div>
+              <div class="control"><label for="barAggSelect">Aggregation</label><select id="barAggSelect"></select></div>
+            </div>
+            <div id="barChartEmpty" class="no-chart"></div><div class="chart-wrap"><canvas id="barChart"></canvas></div>
+          </article>
+
+          <article class="chart-card card">
+            <h3>Category distribution</h3>
+            <p>Shows record counts for the most common categories.</p>
+            <div class="chart-controls">
+              <div class="control"><label for="donutCategorySelect">Category</label><select id="donutCategorySelect"></select></div>
+            </div>
+            <div id="donutChartEmpty" class="no-chart"></div><div class="chart-wrap"><canvas id="donutChart"></canvas></div>
+          </article>
+
+          <article class="chart-card card">
+            <h3>Numeric comparison</h3>
+            <p>Compares totals or averages across numeric columns.</p>
+            <div class="chart-controls">
+              <div class="control"><label for="numericAggSelect">Aggregation</label><select id="numericAggSelect"></select></div>
+            </div>
+            <div id="numericChartEmpty" class="no-chart"></div><div class="chart-wrap"><canvas id="numericChart"></canvas></div>
+          </article>
+        </section>
+
+        <section class="table-card card">
+          <div class="table-top">
+            <div>
+              <h3 style="margin:0 0 5px;">Filtered data table</h3>
+              <div id="tableSummary" class="active-filters">No rows to show.</div>
+            </div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:end;">
+              <div class="control"><label for="rowsPerPage">Rows per page</label><select id="rowsPerPage"><option>10</option><option selected>25</option><option>50</option><option>100</option></select></div>
+              <button id="exportBtn" type="button">Export filtered CSV</button>
+            </div>
+          </div>
+          <div class="table-wrap"><table id="dataTable"><thead></thead><tbody></tbody></table></div>
+          <div class="pagination">
+            <span id="pageInfo">Page 1 of 1</span>
+            <div class="page-actions">
+              <button id="prevPage" class="ghost" type="button">Previous</button>
+              <button id="nextPage" class="ghost" type="button">Next</button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </section>
+  </div>
+
+  <script>
+    const MAX_FILE_SIZE = 50 * 1024 * 1024;
+    const CATEGORY_LIMIT = 15;
+    const AGGREGATIONS = ['sum', 'average', 'count', 'min', 'max'];
+    const COLORS = ['#2563eb', '#14b8a6', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#84cc16', '#f97316', '#ec4899', '#64748b', '#22c55e', '#0ea5e9', '#a855f7', '#eab308', '#fb7185'];
+
+    const state = {
+      fileName: '', headers: [], rows: [], rawRows: [], columnTypes: {}, profile: null,
+      filters: { categorical: {}, numeric: {}, date: {}, search: '' }, filteredRows: [],
+      charts: {}, sort: { column: null, direction: 'asc' }, page: 1, rowsPerPage: 25,
+      selected: { mainNumeric: '', timeDate: '', timeValue: '', timeAgg: 'sum', barCategory: '', barValue: '', barAgg: 'sum', donutCategory: '', numericAgg: 'sum' }
+    };
+
+    const el = {};
+    document.addEventListener('DOMContentLoaded', initializeApp);
+
+    function initializeApp() {
+      ['dropZone','fileInput','sampleBtn','loading','errorBox','infoBox','fileMeta','typePills','emptyState','dashboard','globalSearch','filterList','resetBtn','activeFilters','qualityPanel','warnings','mainNumericSelect','rowSummary','kpiGrid','timeDateSelect','timeValueSelect','timeAggSelect','barCategorySelect','barValueSelect','barAggSelect','donutCategorySelect','numericAggSelect','timeChartEmpty','barChartEmpty','donutChartEmpty','numericChartEmpty','dataTable','rowsPerPage','exportBtn','tableSummary','pageInfo','prevPage','nextPage'].forEach(id => el[id] = document.getElementById(id));
+      el.fileInput.addEventListener('change', e => e.target.files[0] && parseFile(e.target.files[0]));
+      el.dropZone.addEventListener('click', e => { if (e.target.tagName !== 'BUTTON' && e.target.tagName !== 'LABEL') el.fileInput.click(); });
+      el.dropZone.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') el.fileInput.click(); });
+      ['dragenter','dragover'].forEach(evt => el.dropZone.addEventListener(evt, e => { e.preventDefault(); el.dropZone.classList.add('dragover'); }));
+      ['dragleave','drop'].forEach(evt => el.dropZone.addEventListener(evt, e => { e.preventDefault(); el.dropZone.classList.remove('dragover'); }));
+      el.dropZone.addEventListener('drop', e => { const file = e.dataTransfer.files[0]; if (file) parseFile(file); });
+      el.sampleBtn.addEventListener('click', loadSampleData);
+      el.globalSearch.addEventListener('input', debounce(() => { state.filters.search = el.globalSearch.value.trim().toLowerCase(); applyFilters(); }, 120));
+      el.resetBtn.addEventListener('click', resetFilters);
+      el.rowsPerPage.addEventListener('change', () => { state.rowsPerPage = Number(el.rowsPerPage.value); state.page = 1; updateTable(); });
+      el.exportBtn.addEventListener('click', exportCSV);
+      el.prevPage.addEventListener('click', () => { if (state.page > 1) { state.page--; updateTable(); }});
+      el.nextPage.addEventListener('click', () => { const pages = totalPages(); if (state.page < pages) { state.page++; updateTable(); }});
+      bindSelect(el.mainNumericSelect, 'mainNumeric', () => updateDashboard(false));
+      bindSelect(el.timeDateSelect, 'timeDate', () => updateCharts());
+      bindSelect(el.timeValueSelect, 'timeValue', () => updateCharts());
+      bindSelect(el.timeAggSelect, 'timeAgg', () => updateCharts());
+      bindSelect(el.barCategorySelect, 'barCategory', () => updateCharts());
+      bindSelect(el.barValueSelect, 'barValue', () => updateCharts());
+      bindSelect(el.barAggSelect, 'barAgg', () => updateCharts());
+      bindSelect(el.donutCategorySelect, 'donutCategory', () => updateCharts());
+      bindSelect(el.numericAggSelect, 'numericAgg', () => updateCharts());
+      fillAggregationSelects();
+    }
+
+    async function parseFile(file) {
+      clearMessages();
+      if (!file || file.size === 0) return showError('This file is empty. Please choose a CSV, XLS or XLSX file with headers and data rows.');
+      if (file.size > MAX_FILE_SIZE) return showError('This file is larger than 50 MB. Please use a smaller file for best in-browser performance.');
+      const ext = file.name.split('.').pop().toLowerCase();
+      if (!['csv','xls','xlsx'].includes(ext)) return showError('Invalid file type. Please upload a .csv, .xls or .xlsx file.');
+      showLoading();
+      try {
+        const raw = ext === 'csv' ? await parseCSV(file) : await parseExcel(file);
+        ingestRows(raw, file.name);
+      } catch (err) {
+        console.error(err);
+        showError('The file could not be parsed. Check that it is not password-protected or corrupted, then try again.');
+      } finally { hideLoading(); el.fileInput.value = ''; }
+    }
+
+    function parseCSV(file) {
+      return new Promise((resolve, reject) => {
+        Papa.parse(file, { header: true, skipEmptyLines: 'greedy', dynamicTyping: false, transformHeader: h => h, complete: results => results.errors.length ? reject(results.errors[0]) : resolve(results.data), error: reject });
+      });
+    }
+
+    async function parseExcel(file) {
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
+      if (!workbook.SheetNames.length) throw new Error('Workbook has no sheets');
+      return XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { defval: '', raw: false });
+    }
+
+    function ingestRows(rawRows, fileName) {
+      if (!Array.isArray(rawRows) || rawRows.length === 0) return showError('No data rows were found. Files with headers only cannot generate a dashboard.');
+      const { rows, headers, warnings } = cleanData(rawRows);
+      if (headers.length === 0) return showError('No usable column headers were found. Please add headers to the first row.');
+      if (rows.length === 0) return showError('No usable data rows were found after cleaning.');
+      state.fileName = fileName; state.headers = headers; state.rows = rows; state.rawRows = rawRows;
+      state.columnTypes = detectColumnTypes(rows, headers);
+      state.profile = profileData(rows, headers, state.columnTypes);
+      resetStateForDataset();
+      chooseDefaults();
+      renderDatasetShell();
+      if (warnings.length) showInfo(warnings.join(' '));
+      applyFilters();
+    }
+
+    function normalizeHeaders(keys) {
+      const seen = new Map();
+      return keys.map((key, index) => {
+        let clean = String(key ?? '').trim().replace(/\s+/g, ' ');
+        if (!clean) clean = `Column ${index + 1}`;
+        const base = clean;
+        const count = seen.get(base.toLowerCase()) || 0;
+        seen.set(base.toLowerCase(), count + 1);
+        return count ? `${base} (${count + 1})` : base;
+      });
+    }
+
+    function cleanData(rawRows) {
+      const allKeys = [...new Set(rawRows.flatMap(row => Object.keys(row || {})))];
+      const hadDuplicateOrMissing = allKeys.some(k => !String(k ?? '').trim()) || allKeys.length !== new Set(allKeys.map(k => String(k).trim())).size;
+      const headers = normalizeHeaders(allKeys);
+      const keyMap = new Map(allKeys.map((k, i) => [k, headers[i]]));
+      const rows = rawRows.map(raw => {
+        const row = {};
+        allKeys.forEach(key => { row[keyMap.get(key)] = normalizeValue(raw?.[key]); });
+        return row;
+      }).filter(row => Object.values(row).some(v => !isMissing(v.raw)));
+      const warnings = hadDuplicateOrMissing ? ['Duplicate or missing headers were automatically renamed for safe use.'] : [];
+      return { rows, headers, warnings };
+    }
+
+    function normalizeValue(value) {
+      if (value instanceof Date && !Number.isNaN(value.getTime())) return { raw: value, display: formatDate(value), number: null, date: value, bool: null };
+      if (value === null || value === undefined || String(value).trim() === '') return { raw: '', display: '', number: null, date: null, bool: null };
+      const text = String(value).trim();
+      const bool = parseBoolean(text);
+      const num = parseNumber(text);
+      const date = parseDate(text);
+      return { raw: text, display: text, number: num, date, bool };
+    }
+
+    function parseNumber(text) {
+      if (typeof text !== 'string') return null;
+      const cleaned = text.replace(/[$,%]/g, '').replace(/,/g, '');
+      if (!/^-?\d+(\.\d+)?$/.test(cleaned)) return null;
+      const num = Number(cleaned);
+      return Number.isFinite(num) ? num : null;
+    }
+
+    function parseDate(text) {
+      if (!text || /^\d+(\.\d+)?$/.test(text)) return null;
+      const timestamp = Date.parse(text);
+      if (!Number.isFinite(timestamp)) return null;
+      const date = new Date(timestamp);
+      return date.getFullYear() >= 1900 && date.getFullYear() <= 2200 ? date : null;
+    }
+
+    function parseBoolean(text) {
+      const lower = String(text).trim().toLowerCase();
+      if (['true','yes','y','1'].includes(lower)) return true;
+      if (['false','no','n','0'].includes(lower)) return false;
+      return null;
+    }
+
+    function detectColumnTypes(rows, headers) {
+      const types = { numeric: [], date: [], categorical: [], boolean: [], text: [] };
+      headers.forEach(header => {
+        const vals = rows.map(r => r[header]).filter(v => !isMissing(v.raw));
+        const count = vals.length;
+        if (!count) { types.text.push(header); return; }
+        const numericRatio = vals.filter(v => v.number !== null).length / count;
+        const dateRatio = vals.filter(v => v.date !== null).length / count;
+        const boolRatio = vals.filter(v => v.bool !== null).length / count;
+        const uniqueCount = new Set(vals.map(v => v.display)).size;
+        if (boolRatio >= 0.85 && uniqueCount <= 4) types.boolean.push(header);
+        else if (dateRatio >= 0.7) types.date.push(header);
+        else if (numericRatio >= 0.85) types.numeric.push(header);
+        else if (uniqueCount <= Math.max(30, count * 0.55)) types.categorical.push(header);
+        else types.text.push(header);
+      });
+      types.categorical.push(...types.boolean);
+      types.categorical = [...new Set(types.categorical)];
+      return types;
+    }
+
+    function profileData(rows, headers, types) {
+      const missingByColumn = {}; let totalMissing = 0;
+      headers.forEach(h => { const n = rows.filter(r => isMissing(r[h].raw)).length; missingByColumn[h] = n; totalMissing += n; });
+      const duplicateRows = rows.length - new Set(rows.map(row => headers.map(h => row[h].display).join('\u241f'))).size;
+      const mostlyEmpty = headers.filter(h => rows.length && missingByColumn[h] / rows.length >= 0.6);
+      const highCardinality = types.categorical.filter(h => new Set(rows.map(r => r[h].display).filter(Boolean)).size > 50);
+      const warnings = [];
+      if (!types.numeric.length) warnings.push('No numeric columns were detected; numeric KPI cards and value-based charts use count fallbacks.');
+      if (!types.date.length) warnings.push('No date columns were detected; the time-series chart is unavailable.');
+      if (!types.categorical.length) warnings.push('No categorical columns were detected; category charts and dropdown slicers are unavailable.');
+      if (highCardinality.length) warnings.push(`High-cardinality category fields are limited to top ${CATEGORY_LIMIT} chart values: ${highCardinality.slice(0,3).join(', ')}.`);
+      return { totalMissing, missingByColumn, duplicateRows, mostlyEmpty, highCardinality, warnings };
+    }
+
+    function resetStateForDataset() {
+      state.filters = { categorical: {}, numeric: {}, date: {}, search: '' };
+      state.sort = { column: null, direction: 'asc' }; state.page = 1; el.globalSearch.value = '';
+    }
+
+    function chooseDefaults() {
+      const t = state.columnTypes;
+      state.selected.mainNumeric = t.numeric[0] || '';
+      state.selected.timeDate = t.date[0] || '';
+      state.selected.timeValue = t.numeric[0] || '';
+      state.selected.barCategory = t.categorical[0] || t.text[0] || '';
+      state.selected.barValue = t.numeric[0] || '';
+      state.selected.donutCategory = t.categorical[0] || t.text[0] || '';
+      state.selected.numericAgg = 'sum'; state.selected.timeAgg = 'sum'; state.selected.barAgg = 'sum';
+    }
+
+    function renderDatasetShell() {
+      el.emptyState.style.display = 'none'; el.dashboard.style.display = 'grid';
+      updateFileMeta(); updateQualityPanel(); populateControls(); generateFilters();
+    }
+
+    function updateFileMeta() {
+      const t = state.columnTypes, p = state.profile;
+      el.fileMeta.innerHTML = `<div><strong>File:</strong> ${escapeHtml(state.fileName)}</div><div><strong>Rows:</strong> ${formatNumber(state.rows.length)}</div><div><strong>Columns:</strong> ${state.headers.length}</div><div><strong>Missing values:</strong> ${formatNumber(p.totalMissing)}</div><div><strong>Duplicate rows:</strong> ${formatNumber(p.duplicateRows)}</div>`;
+      el.typePills.innerHTML = `<span class="pill good">${t.numeric.length} numeric</span><span class="pill">${t.date.length} date</span><span class="pill neutral">${t.categorical.length} categorical</span><span class="pill warn">${t.boolean.length} boolean</span>`;
+    }
+
+    function updateQualityPanel() {
+      const t = state.columnTypes, p = state.profile;
+      const missingCols = state.headers.filter(h => p.missingByColumn[h] > 0).map(h => `${h} (${p.missingByColumn[h]})`);
+      el.qualityPanel.innerHTML = [
+        ['Missing values', formatNumber(p.totalMissing)], ['Duplicate rows', formatNumber(p.duplicateRows)],
+        ['Columns with missing values', missingCols.length ? missingCols.slice(0,8).join(', ') : 'None'],
+        ['Mostly empty columns', p.mostlyEmpty.length ? p.mostlyEmpty.join(', ') : 'None'],
+        ['Numeric columns', t.numeric.length ? t.numeric.join(', ') : 'None'], ['Date columns', t.date.length ? t.date.join(', ') : 'None'],
+        ['Categorical columns', t.categorical.length ? t.categorical.join(', ') : 'None']
+      ].map(([a,b]) => `<div class="quality-item"><b>${escapeHtml(a)}</b><span>${escapeHtml(b)}</span></div>`).join('');
+      el.warnings.innerHTML = p.warnings.map(w => `<div class="warning">⚠️ ${escapeHtml(w)}</div>`).join('');
+    }
+
+    function populateControls() {
+      fillOptions(el.mainNumericSelect, state.columnTypes.numeric, state.selected.mainNumeric, 'No numeric columns');
+      fillOptions(el.timeDateSelect, state.columnTypes.date, state.selected.timeDate, 'No date columns');
+      fillOptions(el.timeValueSelect, state.columnTypes.numeric, state.selected.timeValue, 'No numeric columns');
+      fillOptions(el.barCategorySelect, [...state.columnTypes.categorical, ...state.columnTypes.text], state.selected.barCategory, 'No category columns');
+      fillOptions(el.barValueSelect, state.columnTypes.numeric, state.selected.barValue, 'Count only');
+      fillOptions(el.donutCategorySelect, [...state.columnTypes.categorical, ...state.columnTypes.text], state.selected.donutCategory, 'No category columns');
+    }
+
+    function fillAggregationSelects() { [el.timeAggSelect, el.barAggSelect, el.numericAggSelect].forEach(sel => fillOptions(sel, AGGREGATIONS, sel.value || 'sum')); }
+    function fillOptions(select, options, selected, emptyText = 'None') {
+      select.innerHTML = options.length ? options.map(o => `<option value="${escapeHtml(o)}">${titleCase(o)}</option>`).join('') : `<option value="">${emptyText}</option>`;
+      select.value = options.includes(selected) ? selected : (options[0] || '');
+    }
+    function bindSelect(select, key, callback) { select.addEventListener('change', () => { state.selected[key] = select.value; callback(); }); }
+
+    function generateFilters() {
+      const parts = [];
+      state.columnTypes.categorical.forEach(col => {
+        const values = uniqueValues(col).slice(0, 200);
+        parts.push(`<div class="control"><label>${escapeHtml(col)}</label><select data-filter-type="categorical" data-column="${escapeHtml(col)}"><option value="">All</option>${values.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('')}</select></div>`);
+      });
+      state.columnTypes.numeric.forEach(col => {
+        const vals = numericValues(state.rows, col); if (!vals.length) return;
+        parts.push(`<div class="control"><label>${escapeHtml(col)} range</label><div class="range-pair"><input type="number" data-filter-type="numeric-min" data-column="${escapeHtml(col)}" placeholder="Min ${round(Math.min(...vals))}"><input type="number" data-filter-type="numeric-max" data-column="${escapeHtml(col)}" placeholder="Max ${round(Math.max(...vals))}"></div></div>`);
+      });
+      state.columnTypes.date.forEach(col => {
+        parts.push(`<div class="control"><label>${escapeHtml(col)} date range</label><div class="range-pair"><input type="date" data-filter-type="date-start" data-column="${escapeHtml(col)}"><input type="date" data-filter-type="date-end" data-column="${escapeHtml(col)}"></div></div>`);
+      });
+      el.filterList.innerHTML = parts.join('') || '<p class="active-filters">No slicers available for this dataset, but search and table sorting still work.</p>';
+      el.filterList.querySelectorAll('select,input').forEach(input => input.addEventListener('input', debounce(handleFilterInput, 80)));
+    }
+
+    function handleFilterInput(e) {
+      const column = e.target.dataset.column, type = e.target.dataset.filterType, value = e.target.value;
+      if (type === 'categorical') state.filters.categorical[column] = value;
+      if (type === 'numeric-min' || type === 'numeric-max') state.filters.numeric[column] = { ...(state.filters.numeric[column] || {}), [type.endsWith('min') ? 'min' : 'max']: value };
+      if (type === 'date-start' || type === 'date-end') state.filters.date[column] = { ...(state.filters.date[column] || {}), [type.endsWith('start') ? 'start' : 'end']: value };
+      state.page = 1; applyFilters();
+    }
+
+    function getFilteredData() {
+      const search = state.filters.search;
+      return state.rows.filter(row => {
+        if (search && !state.headers.some(h => String(row[h].display).toLowerCase().includes(search))) return false;
+        for (const [col, val] of Object.entries(state.filters.categorical)) if (val && row[col]?.display !== val) return false;
+        for (const [col, range] of Object.entries(state.filters.numeric)) {
+          const n = row[col]?.number; if (n === null) return false;
+          if (range.min !== '' && range.min !== undefined && n < Number(range.min)) return false;
+          if (range.max !== '' && range.max !== undefined && n > Number(range.max)) return false;
+        }
+        for (const [col, range] of Object.entries(state.filters.date)) {
+          const d = row[col]?.date; if (!d) return false;
+          if (range.start && d < new Date(range.start + 'T00:00:00')) return false;
+          if (range.end && d > new Date(range.end + 'T23:59:59')) return false;
+        }
+        return true;
+      });
+    }
+
+    function applyFilters() { state.filteredRows = getFilteredData(); updateDashboard(true); }
+    function updateDashboard(resetPage) { if (resetPage) state.page = 1; updateKPIs(); updateCharts(); updateTable(); updateActiveFilters(); }
+
+    function updateKPIs() {
+      const rows = state.filteredRows, t = state.columnTypes, p = state.profile, numCol = state.selected.mainNumeric;
+      const cards = [ ['Total rows', state.rows.length, 'Records in the full dataset'], ['Filtered rows', rows.length, `${percent(rows.length, state.rows.length)} of total`], ['Total columns', state.headers.length, 'Cleaned headers'], ['Numeric columns', t.numeric.length, 'Detected metrics'], ['Categorical columns', t.categorical.length, 'Detected slicers'], ['Date columns', t.date.length, 'Detected timelines'], ['Missing values', p.totalMissing, 'Across full dataset'], ['Duplicate rows', p.duplicateRows, 'Exact duplicate records'] ];
+      if (numCol) {
+        const vals = numericValues(rows, numCol);
+        cards.push([`Sum of ${numCol}`, sum(vals), 'Filtered metric total'], [`Avg ${numCol}`, average(vals), 'Filtered metric average'], [`Min ${numCol}`, vals.length ? Math.min(...vals) : 0, 'Filtered minimum'], [`Max ${numCol}`, vals.length ? Math.max(...vals) : 0, 'Filtered maximum']);
+      }
+      el.kpiGrid.innerHTML = cards.map(([title, value, sub]) => `<article class="kpi card"><div class="kpi-title">${escapeHtml(title)}</div><div class="kpi-value">${formatNumber(value)}</div><div class="kpi-sub">${escapeHtml(sub)}</div></article>`).join('');
+      el.rowSummary.textContent = `${formatNumber(rows.length)} filtered rows of ${formatNumber(state.rows.length)} total`;
+    }
+
+    function updateCharts() {
+      renderTimeChart(); renderBarChart(); renderDonutChart(); renderNumericChart();
+    }
+
+    function renderTimeChart() {
+      const dateCol = state.selected.timeDate, valueCol = state.selected.timeValue, agg = state.selected.timeAgg;
+      if (!dateCol || !valueCol) return showNoChart('timeChart', el.timeChartEmpty, 'Upload data with at least one date column and one numeric column to generate a time-series chart.');
+      const validDates = state.filteredRows.map(r => r[dateCol]?.date).filter(Boolean);
+      if (!validDates.length) return showNoChart('timeChart', el.timeChartEmpty, 'No rows match the current filters for the selected date field.');
+      const spanDays = (Math.max(...validDates.map(d => d.getTime())) - Math.min(...validDates.map(d => d.getTime()))) / 86400000;
+      const groupByMonth = spanDays > 90;
+      const buckets = groupRows(state.filteredRows, row => groupByMonth ? `${row[dateCol].date.getFullYear()}-${String(row[dateCol].date.getMonth()+1).padStart(2,'0')}` : toISODate(row[dateCol].date), valueCol, agg, row => row[dateCol]?.date);
+      const sorted = [...buckets.entries()].sort((a,b) => a[0].localeCompare(b[0]));
+      drawChart('timeChart', el.timeChartEmpty, { type: 'line', data: { labels: sorted.map(x => x[0]), datasets: [{ label: `${titleCase(agg)} ${valueCol}`, data: sorted.map(x => x[1]), borderColor: COLORS[0], backgroundColor: 'rgba(37,99,235,.16)', fill: true, tension: .28 }] }, options: baseChartOptions() });
+    }
+
+    function renderBarChart() {
+      const cat = state.selected.barCategory, value = state.selected.barValue, agg = value ? state.selected.barAgg : 'count';
+      if (!cat) return showNoChart('barChart', el.barChartEmpty, 'Upload data with a categorical or text column to compare groups.');
+      const buckets = groupRows(state.filteredRows, row => row[cat]?.display || '(Missing)', value, agg);
+      const sorted = [...buckets.entries()].sort((a,b) => b[1]-a[1]).slice(0, CATEGORY_LIMIT);
+      drawChart('barChart', el.barChartEmpty, { type: 'bar', data: { labels: sorted.map(x => x[0]), datasets: [{ label: value ? `${titleCase(agg)} ${value}` : 'Row count', data: sorted.map(x => x[1]), backgroundColor: COLORS[0] }] }, options: baseChartOptions() });
+    }
+
+    function renderDonutChart() {
+      const cat = state.selected.donutCategory;
+      if (!cat) return showNoChart('donutChart', el.donutChartEmpty, 'Upload data with a categorical or text column to show a distribution chart.');
+      const counts = groupRows(state.filteredRows, row => row[cat]?.display || '(Missing)', '', 'count');
+      const sorted = [...counts.entries()].sort((a,b) => b[1]-a[1]).slice(0, CATEGORY_LIMIT);
+      drawChart('donutChart', el.donutChartEmpty, { type: 'doughnut', data: { labels: sorted.map(x => x[0]), datasets: [{ data: sorted.map(x => x[1]), backgroundColor: COLORS }] }, options: { ...baseChartOptions(), cutout: '58%' } });
+    }
+
+    function renderNumericChart() {
+      const cols = state.columnTypes.numeric.slice(0, 12), agg = state.selected.numericAgg;
+      if (!cols.length) return showNoChart('numericChart', el.numericChartEmpty, 'No numeric columns were detected. Use category charts and the table for count-based analysis.');
+      const data = cols.map(col => aggregate(numericValues(state.filteredRows, col), agg));
+      drawChart('numericChart', el.numericChartEmpty, { type: 'bar', data: { labels: cols, datasets: [{ label: titleCase(agg), data, backgroundColor: COLORS[1] }] }, options: baseChartOptions() });
+    }
+
+    function drawChart(id, emptyEl, config) {
+      emptyEl.style.display = 'none'; document.getElementById(id).parentElement.style.display = 'block';
+      if (state.charts[id]) state.charts[id].destroy();
+      state.charts[id] = new Chart(document.getElementById(id), config);
+    }
+    function showNoChart(id, emptyEl, message) {
+      if (state.charts[id]) { state.charts[id].destroy(); state.charts[id] = null; }
+      document.getElementById(id).parentElement.style.display = 'none'; emptyEl.style.display = 'grid'; emptyEl.textContent = message;
+    }
+    function baseChartOptions() { return { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } }, scales: { y: { beginAtZero: true, ticks: { callback: v => formatCompact(v) } }, x: { ticks: { maxRotation: 45, minRotation: 0 } } } }; }
+
+    function groupRows(rows, keyFn, valueCol, agg, rowFilter = () => true) {
+      const map = new Map();
+      rows.forEach(row => {
+        if (!rowFilter(row)) return;
+        const key = keyFn(row); if (!key) return;
+        if (!map.has(key)) map.set(key, []);
+        if (agg === 'count' || !valueCol) map.get(key).push(1);
+        else if (row[valueCol]?.number !== null) map.get(key).push(row[valueCol].number);
+      });
+      return new Map([...map.entries()].map(([k, vals]) => [k, aggregate(vals, agg)]));
+    }
+    function aggregate(vals, agg) { if (!vals.length) return 0; if (agg === 'average') return average(vals); if (agg === 'count') return vals.length; if (agg === 'min') return Math.min(...vals); if (agg === 'max') return Math.max(...vals); return sum(vals); }
+
+    function updateTable() {
+      const rows = sortRows(state.filteredRows), pages = totalPages(rows.length);
+      state.page = Math.min(Math.max(state.page, 1), pages);
+      const start = (state.page - 1) * state.rowsPerPage, pageRows = rows.slice(start, start + state.rowsPerPage);
+      el.dataTable.querySelector('thead').innerHTML = `<tr>${state.headers.map(h => `<th data-column="${escapeHtml(h)}">${escapeHtml(h)} ${sortIcon(h)}</th>`).join('')}</tr>`;
+      el.dataTable.querySelector('tbody').innerHTML = pageRows.map(row => `<tr>${state.headers.map(h => `<td title="${escapeHtml(row[h].display)}">${escapeHtml(row[h].display)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${state.headers.length}">No rows match the current filters.</td></tr>`;
+      el.dataTable.querySelectorAll('th').forEach(th => th.addEventListener('click', () => sortBy(th.dataset.column)));
+      el.tableSummary.textContent = `Showing ${pageRows.length ? start + 1 : 0}-${Math.min(start + pageRows.length, rows.length)} of ${formatNumber(rows.length)} filtered rows.`;
+      el.pageInfo.textContent = `Page ${state.page} of ${pages}`;
+      el.prevPage.disabled = state.page <= 1; el.nextPage.disabled = state.page >= pages;
+    }
+
+    function sortRows(rows) {
+      const { column, direction } = state.sort; if (!column) return rows;
+      return [...rows].sort((a,b) => {
+        const av = comparable(a[column]), bv = comparable(b[column]);
+        const result = av > bv ? 1 : av < bv ? -1 : 0;
+        return direction === 'asc' ? result : -result;
+      });
+    }
+    function comparable(cell) { if (cell?.number !== null) return cell.number; if (cell?.date) return cell.date.getTime(); return String(cell?.display ?? '').toLowerCase(); }
+    function sortBy(column) { state.sort.direction = state.sort.column === column && state.sort.direction === 'asc' ? 'desc' : 'asc'; state.sort.column = column; updateTable(); }
+    function sortIcon(h) { return state.sort.column === h ? (state.sort.direction === 'asc' ? '▲' : '▼') : '↕'; }
+    function totalPages(count = state.filteredRows.length) { return Math.max(1, Math.ceil(count / state.rowsPerPage)); }
+
+    function updateActiveFilters() {
+      const active = [];
+      if (state.filters.search) active.push(`Search: “${state.filters.search}”`);
+      Object.entries(state.filters.categorical).forEach(([k,v]) => v && active.push(`${k}: ${v}`));
+      Object.entries(state.filters.numeric).forEach(([k,v]) => (v.min || v.max) && active.push(`${k}: ${v.min || '-∞'} to ${v.max || '∞'}`));
+      Object.entries(state.filters.date).forEach(([k,v]) => (v.start || v.end) && active.push(`${k}: ${v.start || 'start'} to ${v.end || 'end'}`));
+      el.activeFilters.textContent = active.length ? `Active filters: ${active.join(' • ')}` : 'No active filters.';
+    }
+
+    function resetFilters() {
+      state.filters = { categorical: {}, numeric: {}, date: {}, search: '' }; state.page = 1; el.globalSearch.value = '';
+      el.filterList.querySelectorAll('select,input').forEach(input => input.value = '');
+      applyFilters();
+    }
+
+    function exportCSV() {
+      if (!state.filteredRows.length) return showError('There are no filtered rows to export.');
+      const csv = Papa.unparse(state.filteredRows.map(row => Object.fromEntries(state.headers.map(h => [h, row[h].display]))));
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob); const a = document.createElement('a');
+      a.href = url; a.download = 'filtered_data.csv'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    }
+
+    function loadSampleData() {
+      showLoading(); clearMessages();
+      setTimeout(() => { ingestRows(generateSampleData(), 'sample_sales_data.csv'); hideLoading(); }, 120);
+    }
+
+    function generateSampleData() {
+      const cats = ['Technology','Furniture','Office Supplies','Services'];
+      const regions = ['North','South','East','West','Central'];
+      const products = ['Laptop Pro','Ergo Chair','Standing Desk','Cloud Backup','Monitor','Notebook Set','Printer','Consulting Pack','Router','Desk Lamp'];
+      const segments = ['Consumer','Corporate','Small Business','Enterprise'];
+      const statuses = ['Completed','Pending','Returned','Shipped'];
+      const rows = [];
+      for (let i = 0; i < 180; i++) {
+        const date = new Date(2025, i % 12, (i * 7) % 28 + 1);
+        const category = cats[i % cats.length], region = regions[(i * 3) % regions.length], product = products[(i * 5 + i) % products.length];
+        const quantity = (i % 9) + 1;
+        const sales = Math.round((80 + (i % 17) * 43 + quantity * 28 + (category === 'Technology' ? 220 : 0)) * 100) / 100;
+        const profit = Math.round((sales * (0.08 + (i % 6) * 0.025) - (i % 13 === 0 ? 45 : 0)) * 100) / 100;
+        rows.push({ Date: toISODate(date), Category: category, Region: region, Product: product, Sales: sales, Quantity: quantity, Profit: profit, 'Customer Segment': segments[(i * 2 + 1) % segments.length], Status: statuses[i % statuses.length] });
+      }
+      rows.push({ Date: '', Category: 'Technology', Region: 'North', Product: 'Laptop Pro', Sales: '', Quantity: 2, Profit: 55, 'Customer Segment': 'Enterprise', Status: 'Pending' });
+      return rows;
+    }
+
+    function numericValues(rows, col) { return rows.map(r => r[col]?.number).filter(n => n !== null && Number.isFinite(n)); }
+    function uniqueValues(col) { return [...new Set(state.rows.map(r => r[col]?.display).filter(v => v !== ''))].sort((a,b) => String(a).localeCompare(String(b))); }
+    function isMissing(v) { return v === null || v === undefined || String(v).trim() === ''; }
+    function sum(vals) { return vals.reduce((a,b) => a + b, 0); }
+    function average(vals) { return vals.length ? sum(vals) / vals.length : 0; }
+    function percent(part, whole) { return whole ? `${Math.round((part / whole) * 100)}%` : '0%'; }
+    function round(n) { return Math.round(n * 100) / 100; }
+    function formatNumber(v) { return typeof v === 'number' ? new Intl.NumberFormat(undefined, { maximumFractionDigits: Math.abs(v) < 100 ? 2 : 0 }).format(v) : v; }
+    function formatCompact(v) { return new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(v); }
+    function formatDate(d) { return toISODate(d); }
+    function toISODate(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+    function titleCase(s) { return String(s).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()); }
+    function debounce(fn, delay) { let t; return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), delay); }; }
+    function escapeHtml(value) { return String(value ?? '').replace(/[&<>'"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', "'":'&#39;', '"':'&quot;' }[c])); }
+    function showError(msg) { el.errorBox.textContent = msg; el.errorBox.style.display = 'block'; }
+    function showInfo(msg) { el.infoBox.textContent = msg; el.infoBox.style.display = 'block'; }
+    function clearMessages() { el.errorBox.style.display = 'none'; el.infoBox.style.display = 'none'; }
+    function showLoading() { el.loading.style.display = 'flex'; }
+    function hideLoading() { el.loading.style.display = 'none'; }
+  </script>
+</body>
+</html>
